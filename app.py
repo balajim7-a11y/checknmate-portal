@@ -43,13 +43,16 @@ def ensure_tables_and_seed():
         """))
         session.commit()
 
-        default_users = [
-            ("superadmin", "Admin123!", "Admin", "Company HQ"),
-            ("company", "Company123!", "Company", "Company HQ"),
-            ("franchise", "Franchise123!", "Franchise", "Whitefield Center"),
+        auth_cfg = st.secrets.get("auth", {})
+        seed_candidates = [
+            ("superadmin", auth_cfg.get("superadmin_password"), "Admin", "Company HQ"),
+            ("company", auth_cfg.get("company_password"), "Company", "Company HQ"),
+            ("franchise", auth_cfg.get("franchise_password"), "Franchise", "Whitefield Center"),
         ]
 
-        for uname, pwd, role, franchise in default_users:
+        for uname, pwd, role, franchise in seed_candidates:
+            if not pwd:
+                continue
             existing = session.execute(
                 text("SELECT 1 FROM Users WHERE username = :u"), {"u": uname}
             ).fetchone()
@@ -168,6 +171,10 @@ def dispatch_whatsapp_payload(student_name: str, parent_phone: str, amount: floa
         raise Exception(f"[Razorpay Error] {rzp_error}")
 
     twilio_cfg = st.secrets["twilio"]
+    sender_whatsapp = twilio_cfg.get("whatsapp_number") or twilio_cfg.get("sandbox_number")
+    if not sender_whatsapp:
+        raise Exception("[Twilio Error] Missing whatsapp_number or sandbox_number in [twilio] secrets.")
+
     twilio_client = Client(twilio_cfg["account_sid"], twilio_cfg["auth_token"])
 
     label = "Upcoming Fee Reminder" if message_type == "upcoming" else "Overdue Fee Notice"
@@ -180,7 +187,7 @@ def dispatch_whatsapp_payload(student_name: str, parent_phone: str, amount: floa
 
     try:
         message = twilio_client.messages.create(
-            from_=twilio_cfg["whatsapp_number"],
+            from_=sender_whatsapp,
             body=body_text,
             to=f"whatsapp:{clean_phone}",
         )
